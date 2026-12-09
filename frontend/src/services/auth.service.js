@@ -105,13 +105,20 @@ export const adaptBackendUser = (data) => {
     user.escuela_id = entidad.escuela_id
     if (entidad.matriculas && entidad.matriculas.length > 0) {
       user.grade_id = entidad.matriculas[0].grado_id
+      user.grade_name = entidad.matriculas[0].grado?.nombre || null
     }
+    user.learning_style = entidad.configuracionIA?.estiloAprendizaje?.nombre || 'Visual'
+    user.estilo_aprendizaje_id = entidad.configuracionIA?.estilo_aprendizaje_id || null
   }
 
   if (rol === 'profesor' && entidad) {
     user.id_profesor = entidad.id
     user.escuela_id = entidad.escuela_id
     user.especialidad = entidad.especialidad
+    if (entidad.grados && entidad.grados.length > 0) {
+      user.grade_id = entidad.grados[0].id
+      user.grade_name = entidad.grados[0].nombre || null
+    }
   }
 
   if (rol === 'admin_escuela' && entidad) {

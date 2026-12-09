@@ -16,33 +16,37 @@ const API = () => getBaseURL()
 const GestionProfesores = () => {
   const [profesores, setProfesores] = useState([])
   const [grados, setGrados] = useState([])
-  const [periodos, setPeriodos] = useState([])
-  const [form, setForm] = useState({ profesor_id: '', grado_id: '', periodo_escolar_id: '' })
+  const [form, setForm] = useState({ profesor_id: '', grado_id: '' })
   const [msg, setMsg] = useState(null)
   const [loading, setLoading] = useState(true)
 
-  useEffect(() => {
+  const cargarDatos = () => {
     Promise.all([
       apiFetch(`${API()}/admin-escuela/profesores`).then(r => r.json()),
       apiFetch(`${API()}/grados`).then(r => r.json()),
-      apiFetch(`${API()}/zona-educativa/periodos`).then(r => r.json()),
-    ]).then(([p, g, pe]) => {
+    ]).then(([p, g]) => {
       setProfesores(p.profesores || [])
       setGrados(g.grados || [])
-      setPeriodos(pe.periodos || [])
       setLoading(false)
     })
+  }
+
+  useEffect(() => {
+    cargarDatos()
   }, [])
 
   const handleAsignar = async (e) => {
     e.preventDefault()
     const res = await apiFetch(`${API()}/admin-escuela/asignar-profesor`, {
       method: 'POST',
-      body: JSON.stringify({ profesor_id: parseInt(form.profesor_id), grado_id: parseInt(form.grado_id), periodo_escolar_id: parseInt(form.periodo_escolar_id) })
+      body: JSON.stringify({ profesor_id: parseInt(form.profesor_id), grado_id: parseInt(form.grado_id) })
     })
     const data = await res.json()
-    if (res.ok) { setMsg({ type: 'success', text: 'Profesor asignado al grado' }); setForm({ profesor_id: '', grado_id: '', periodo_escolar_id: '' }) }
-    else setMsg({ type: 'danger', text: data.error || 'Error al asignar' })
+    if (res.ok) {
+      setMsg({ type: 'success', text: 'Profesor asignado al grado' })
+      setForm({ profesor_id: '', grado_id: '' })
+      cargarDatos()
+    } else setMsg({ type: 'danger', text: data.error || 'Error al asignar' })
   }
 
   if (loading) return <div className="text-center p-4"><CSpinner /></div>
@@ -55,22 +59,16 @@ const GestionProfesores = () => {
         <CCardBody>
           <CForm onSubmit={handleAsignar}>
             <CRow className="g-2">
-              <CCol md={4}>
+              <CCol md={5}>
                 <CFormSelect value={form.profesor_id} onChange={e => setForm(p => ({ ...p, profesor_id: e.target.value }))} required>
                   <option value="">Seleccionar profesor...</option>
                   {profesores.map(p => <option key={p.id} value={p.id}>{p.usuario?.persona?.nombre} {p.usuario?.persona?.apellido}</option>)}
                 </CFormSelect>
               </CCol>
-              <CCol md={3}>
+              <CCol md={5}>
                 <CFormSelect value={form.grado_id} onChange={e => setForm(p => ({ ...p, grado_id: e.target.value }))} required>
                   <option value="">Seleccionar grado...</option>
                   {grados.map(g => <option key={g.id} value={g.id}>{g.nombre}</option>)}
-                </CFormSelect>
-              </CCol>
-              <CCol md={3}>
-                <CFormSelect value={form.periodo_escolar_id} onChange={e => setForm(p => ({ ...p, periodo_escolar_id: e.target.value }))} required>
-                  <option value="">Seleccionar período...</option>
-                  {periodos.map(pe => <option key={pe.id} value={pe.id}>{pe.nombre}</option>)}
                 </CFormSelect>
               </CCol>
               <CCol md={2}><CButton type="submit" color="success" className="w-100">Asignar</CButton></CCol>
@@ -86,6 +84,7 @@ const GestionProfesores = () => {
             <CTableHeaderCell>Nombre</CTableHeaderCell>
             <CTableHeaderCell>Username</CTableHeaderCell>
             <CTableHeaderCell>Especialidad</CTableHeaderCell>
+            <CTableHeaderCell>Grados Asignados</CTableHeaderCell>
           </CTableRow>
         </CTableHead>
         <CTableBody>
@@ -94,6 +93,11 @@ const GestionProfesores = () => {
               <CTableDataCell>{p.usuario?.persona?.nombre} {p.usuario?.persona?.apellido}</CTableDataCell>
               <CTableDataCell><code>@{p.usuario?.username}</code></CTableDataCell>
               <CTableDataCell>{p.especialidad || '—'}</CTableDataCell>
+              <CTableDataCell>
+                {p.grados?.length > 0
+                  ? p.grados.map(g => <CBadge key={g.id} color="info" className="me-1">{g.nombre}</CBadge>)
+                  : <span className="text-muted">Sin grado asignado</span>}
+              </CTableDataCell>
             </CTableRow>
           ))}
         </CTableBody>
@@ -197,6 +201,7 @@ const RegistroEstudiantes = () => {
             <CTableHeaderCell>Nombre</CTableHeaderCell>
             <CTableHeaderCell>Username</CTableHeaderCell>
             <CTableHeaderCell>Grado</CTableHeaderCell>
+            <CTableHeaderCell>Estilo IA</CTableHeaderCell>
             <CTableHeaderCell>Representante</CTableHeaderCell>
           </CTableRow>
         </CTableHead>
@@ -206,6 +211,9 @@ const RegistroEstudiantes = () => {
               <CTableDataCell>{e.usuario?.persona?.nombre} {e.usuario?.persona?.apellido}</CTableDataCell>
               <CTableDataCell><code>@{e.usuario?.username}</code></CTableDataCell>
               <CTableDataCell>{e.matriculas?.[0]?.grado?.nombre || <span className="text-muted">Sin matrícula</span>}</CTableDataCell>
+              <CTableDataCell>
+                <CBadge color="info">{e.configuracionIA?.estiloAprendizaje?.nombre || 'Sin asignar'}</CBadge>
+              </CTableDataCell>
               <CTableDataCell>{e.representante?.nombre_completo}</CTableDataCell>
             </CTableRow>
           ))}
@@ -362,12 +370,226 @@ const DesempenoEstudiantes = () => {
 }
 
 // ════════════════════════════════════════════════════════════
+// TAB 6: INSCRIPCIONES PENDIENTES (INVITADOS ESTUDIANTES)
+// ════════════════════════════════════════════════════════════
+const InscripcionesPendientes = () => {
+  const [invitados, setInvitados] = useState([])
+  const [grados, setGrados] = useState([])
+  const [periodos, setPeriodos] = useState([])
+  const [estilos, setEstilos] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [msg, setMsg] = useState(null)
+  const [modal, setModal] = useState(false)
+  const [selectedUser, setSelectedUser] = useState(null)
+  const [form, setForm] = useState({
+    representante_nombre: '',
+    representante_email: '',
+    representante_telefono: '',
+    relacion_representante: 'tutor',
+    grado_id: '',
+    periodo_escolar_id: '',
+    estilo_aprendizaje_id: '',
+  })
+
+  const cargarTodo = async () => {
+    setLoading(true)
+    try {
+      const [invRes, gRes, peRes, esRes] = await Promise.all([
+        apiFetch(`${API()}/admin-escuela/invitados`).then(r => r.json()),
+        apiFetch(`${API()}/grados`).then(r => r.json()),
+        apiFetch(`${API()}/zona-educativa/periodos`).then(r => r.json()),
+        apiFetch(`${API()}/estilos-aprendizaje`).then(r => r.json()),
+      ])
+      setInvitados(invRes.usuarios || [])
+      setGrados(gRes.grados || [])
+      setPeriodos(peRes.periodos || [])
+      setEstilos(esRes.estilos || [])
+    } catch (err) {
+      setMsg({ type: 'danger', text: 'Error al cargar inscripciones pendientes' })
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    cargarTodo()
+  }, [])
+
+  const openModal = (user) => {
+    setSelectedUser(user)
+    const periodoActivo = periodos.find(p => p.activo)
+    setForm({
+      representante_nombre: '',
+      representante_email: user.email_recuperacion || '',
+      representante_telefono: '',
+      relacion_representante: 'tutor',
+      grado_id: '',
+      periodo_escolar_id: periodoActivo ? String(periodoActivo.id) : '',
+      estilo_aprendizaje_id: '',
+    })
+    setModal(true)
+  }
+
+  const handleInscribir = async (e) => {
+    e.preventDefault()
+    const payload = {
+      usuario_id: selectedUser.id,
+      representante_nombre: form.representante_nombre.trim(),
+      representante_email: form.representante_email.trim(),
+      representante_telefono: form.representante_telefono.trim() || null,
+      relacion_representante: form.relacion_representante,
+      grado_id: form.grado_id ? parseInt(form.grado_id, 10) : undefined,
+      periodo_escolar_id: form.periodo_escolar_id ? parseInt(form.periodo_escolar_id, 10) : undefined,
+      estilo_aprendizaje_id: form.estilo_aprendizaje_id ? parseInt(form.estilo_aprendizaje_id, 10) : undefined,
+    }
+    const res = await apiFetch(`${API()}/admin-escuela/asignar-estudiante-invitado`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    })
+    const data = await res.json()
+    if (res.ok) {
+      setMsg({ type: 'success', text: `Estudiante @${selectedUser.username} inscrito y activado.` })
+      setModal(false)
+      cargarTodo()
+    } else {
+      setMsg({ type: 'danger', text: data.error || 'Error al inscribir estudiante' })
+    }
+  }
+
+  if (loading) return <div className="text-center p-4"><CSpinner /></div>
+
+  return (
+    <div>
+      {msg && <CAlert color={msg.type} dismissible onClose={() => setMsg(null)}>{msg.text}</CAlert>}
+      <CAlert color="info" className="mb-3">
+        Aquí aparecen los aspirantes a <strong>Estudiante</strong> pendientes de formalizar inscripción en tu institución.
+      </CAlert>
+
+      <CTable responsive hover>
+        <CTableHead style={{ background: '#f8f9fa' }}>
+          <CTableRow>
+            <CTableHeaderCell>Nombre</CTableHeaderCell>
+            <CTableHeaderCell>Username</CTableHeaderCell>
+            <CTableHeaderCell>Email</CTableHeaderCell>
+            <CTableHeaderCell>Acción</CTableHeaderCell>
+          </CTableRow>
+        </CTableHead>
+        <CTableBody>
+          {invitados.length === 0 ? (
+            <CTableRow>
+              <CTableDataCell colSpan={4} className="text-center text-muted py-4">
+                No hay solicitudes pendientes de inscripción
+              </CTableDataCell>
+            </CTableRow>
+          ) : invitados.map(u => (
+            <CTableRow key={u.id}>
+              <CTableDataCell>{u.persona?.nombre} {u.persona?.apellido}</CTableDataCell>
+              <CTableDataCell><code>@{u.username}</code></CTableDataCell>
+              <CTableDataCell>{u.email_recuperacion || '—'}</CTableDataCell>
+              <CTableDataCell>
+                <CButton size="sm" color="success" onClick={() => openModal(u)}>
+                  Formalizar Inscripción
+                </CButton>
+              </CTableDataCell>
+            </CTableRow>
+          ))}
+        </CTableBody>
+      </CTable>
+
+      <CModal visible={modal} onClose={() => setModal(false)} size="lg">
+        <CModalHeader><CModalTitle>Formalizar Inscripción — @{selectedUser?.username}</CModalTitle></CModalHeader>
+        <CForm onSubmit={handleInscribir}>
+          <CModalBody>
+            <h6 className="text-muted mb-2">REPRESENTANTE</h6>
+            <CRow className="mb-3 g-2">
+              <CCol md={6}>
+                <CFormInput
+                  placeholder="Nombre completo del representante *"
+                  value={form.representante_nombre}
+                  onChange={e => setForm(p => ({ ...p, representante_nombre: e.target.value }))}
+                  required
+                />
+              </CCol>
+              <CCol md={6}>
+                <CFormInput
+                  type="email"
+                  placeholder="Email del representante *"
+                  value={form.representante_email}
+                  onChange={e => setForm(p => ({ ...p, representante_email: e.target.value }))}
+                  required
+                />
+              </CCol>
+            </CRow>
+            <CRow className="mb-3 g-2">
+              <CCol md={6}>
+                <CFormInput
+                  placeholder="Teléfono del representante"
+                  value={form.representante_telefono}
+                  onChange={e => setForm(p => ({ ...p, representante_telefono: e.target.value }))}
+                />
+              </CCol>
+              <CCol md={6}>
+                <CFormSelect
+                  value={form.relacion_representante}
+                  onChange={e => setForm(p => ({ ...p, relacion_representante: e.target.value }))}
+                >
+                  {['madre', 'padre', 'tutor', 'tio', 'abuelo', 'otro'].map(r => (
+                    <option key={r} value={r}>{r.charAt(0).toUpperCase() + r.slice(1)}</option>
+                  ))}
+                </CFormSelect>
+              </CCol>
+            </CRow>
+
+            <h6 className="text-muted mb-2">MATRÍCULA Y ESTILO INICIAL</h6>
+            <CRow className="g-2">
+              <CCol md={4}>
+                <CFormSelect
+                  value={form.grado_id}
+                  onChange={e => setForm(p => ({ ...p, grado_id: e.target.value }))}
+                  required
+                >
+                  <option value="">Grado a cursar *</option>
+                  {grados.map(g => <option key={g.id} value={g.id}>{g.nombre}</option>)}
+                </CFormSelect>
+              </CCol>
+              <CCol md={4}>
+                <CFormSelect
+                  value={form.periodo_escolar_id}
+                  onChange={e => setForm(p => ({ ...p, periodo_escolar_id: e.target.value }))}
+                >
+                  <option value="">Período activo (auto)</option>
+                  {periodos.map(pe => <option key={pe.id} value={pe.id}>{pe.nombre}</option>)}
+                </CFormSelect>
+              </CCol>
+              <CCol md={4}>
+                <CFormSelect
+                  value={form.estilo_aprendizaje_id}
+                  onChange={e => setForm(p => ({ ...p, estilo_aprendizaje_id: e.target.value }))}
+                >
+                  <option value="">Estilo IA (opcional)</option>
+                  {estilos.map(es => <option key={es.id} value={es.id}>{es.nombre}</option>)}
+                </CFormSelect>
+              </CCol>
+            </CRow>
+          </CModalBody>
+          <CModalFooter>
+            <CButton color="secondary" onClick={() => setModal(false)}>Cancelar</CButton>
+            <CButton type="submit" color="success">Inscribir y Activar Estudiante</CButton>
+          </CModalFooter>
+        </CForm>
+      </CModal>
+    </div>
+  )
+}
+
+// ════════════════════════════════════════════════════════════
 // COMPONENTE PRINCIPAL
 // ════════════════════════════════════════════════════════════
 const AdminEscuelaDashboard = () => {
   const [activeTab, setActiveTab] = useState(0)
 
   const tabs = [
+    { label: '📩 Inscripciones', component: <InscripcionesPendientes /> },
     { label: '👩‍🏫 Profesores', component: <GestionProfesores /> },
     { label: '📚 Currículo', component: <PrevisualizacionCurriculo /> },
     { label: '🎓 Estudiantes', component: <RegistroEstudiantes /> },

@@ -25,15 +25,15 @@ export const getTopicsByGrade = async (gradeId) => {
     if (!response.ok) throw new Error('Error al cargar temas')
     const data = await response.json()
 
-    // Adaptar formato: el backend devuelve { temas: [...] }
-    // El frontend espera [{ grade_name, temas: [string...], edad_objetivo, ... }]
+    // Adaptar formato: el backend devuelve { temas: [...], grado: { id, nombre } }
     const temas = data.temas || []
-    
+    const realGradeName = data.grado?.nombre || temas[0]?.grado?.nombre || 'Grado asignado'
+
     return [{
         grade_id: gradeId,
-        grade_name: `${gradeId}° Grado`,
+        grade_name: realGradeName,
         temas: temas.map(t => t.nombre_tema || t.titulo || t.nombre || t),
-        id_tema_actual: temas.length > 0 ? (temas[0].id_tema || null) : null,
+        id_tema_actual: temas.length > 0 ? (temas[0].id_tema || temas[0].id || null) : null,
         edad_objetivo: '',
         nivel_complejidad: '',
         restricciones_ia: '',

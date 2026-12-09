@@ -226,7 +226,7 @@ const TeacherGrades = () => {
             <CRow className="mb-4">
                 <CCol>
                     <h2 className="text-primary" style={{ borderBottom: '2px solid #fcd116', paddingBottom: '10px' }}>
-                        📊 Sistema de Calificaciones - Grado {currentUser.grade_id}°
+                        📊 Sistema de Calificaciones - {currentUser.grade_name || 'Sin grado asignado'}
                     </h2>
                     <p className="text-muted">
                         Ingresa las calificaciones (01-20) de tus estudiantes. Las notas se guardan automáticamente al presionar Enter o cambiar de celda.

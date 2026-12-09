@@ -103,34 +103,56 @@ export const evaluarRespuesta = async (pregunta, respuestaUsuario, respuestaCorr
 }
 
 // ═══════════════════════════════════════════════
-// CONFIGURACIÓN IA
+// CONFIGURACIÓN IA Y ESTILOS DE APRENDIZAJE
 // ═══════════════════════════════════════════════
 
 /**
- * Obtiene la configuración IA.
- * Backend: GET /api/config-ia?id_grado=X&id_tema=X
- * Returns: { configs: [...] }
+ * Obtiene el catálogo de estilos de aprendizaje disponibles.
+ * Backend: GET /api/estilos-aprendizaje
+ * Returns: [{ id, nombre }]
  */
-export const getConfigIA = async (idGrado = null, idTema = null) => {
+export const getEstilosAprendizaje = async () => {
     const base = getBaseURL()
 
-    if (isLocalMode()) return []
+    if (isLocalMode()) {
+        return [
+            { id: 1, nombre: 'Visual' },
+            { id: 2, nombre: 'Auditivo' },
+            { id: 3, nombre: 'Kinestésico' },
+            { id: 4, nombre: 'Lectoescritor' },
+        ]
+    }
+
+    const response = await apiFetch(`${base}/estilos-aprendizaje`)
+    if (!response.ok) throw new Error('Error al cargar estilos de aprendizaje')
+    const data = await response.json()
+    return data.estilos || []
+}
+
+/**
+ * Obtiene la configuración IA de un estudiante (o todas si no se pasa ID).
+ * Backend: GET /api/config-ia?estudiante_id=X
+ * Returns: { config, configs }
+ */
+export const getConfigIA = async (estudianteId = null) => {
+    const base = getBaseURL()
+
+    if (isLocalMode()) return estudianteId ? null : []
 
     const params = new URLSearchParams()
-    if (idGrado) params.set('id_grado', idGrado)
-    if (idTema) params.set('id_tema', idTema)
+    if (estudianteId) params.set('estudiante_id', estudianteId)
 
     const queryStr = params.toString()
     const response = await apiFetch(`${base}/config-ia${queryStr ? `?${queryStr}` : ''}`)
     if (!response.ok) throw new Error('Error al cargar configuración IA')
     const data = await response.json()
-    return data.configs || []
+    return estudianteId ? (data.config || null) : (data.configs || [])
 }
 
 /**
- * Configura la IA para un grado/tema (solo profesores/admin).
+ * Configura el estilo de aprendizaje e IA para un estudiante (profesores/admin/zona).
  * Backend: POST /api/config-ia
- * Expects: { id_grado, id_tema?, nivel_simplificacion, permitir_respuestas_directas, preguntas_sugeridas_por_entrega, metodo_pedagogico }
+ * Expects: { estudiante_id, estilo_aprendizaje_id, nivel_dificultad?, permitir_respuestas_directas?, metodo_pedagogico?, observaciones? }
  * Returns: { message, config }
  */
 export const setConfigIA = async (configData) => {
@@ -138,16 +160,18 @@ export const setConfigIA = async (configData) => {
 
     if (isLocalMode()) return { message: 'No disponible en modo local' }
 
+    const payload = {
+        estudiante_id: Number(configData.estudiante_id),
+        estilo_aprendizaje_id: Number(configData.estilo_aprendizaje_id),
+        nivel_dificultad: configData.nivel_dificultad || 'medio',
+        permitir_respuestas_directas: Boolean(configData.permitir_respuestas_directas),
+        metodo_pedagogico: configData.metodo_pedagogico || 'socratico',
+        observaciones: configData.observaciones || '',
+    }
+
     const response = await apiFetch(`${base}/config-ia`, {
         method: 'POST',
-        body: JSON.stringify({
-            id_grado: configData.id_grado,
-            id_tema: configData.id_tema || null,
-            nivel_simplificacion: configData.nivel_simplificacion,
-            permitir_respuestas_directas: configData.permitir_respuestas_directas,
-            preguntas_sugeridas_por_entrega: configData.preguntas_sugeridas_por_entrega,
-            metodo_pedagogico: configData.metodo_pedagogico,
-        }),
+        body: JSON.stringify(payload),
     })
     if (!response.ok) {
         const err = await response.json().catch(() => ({}))

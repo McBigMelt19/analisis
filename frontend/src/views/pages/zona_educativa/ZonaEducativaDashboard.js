@@ -139,7 +139,7 @@ const GestionContenido = () => {
 // ════════════════════════════════════════════════════════════
 const GestionAdmins = () => {
   const [admins, setAdmins] = useState([])
-  const [usuarios, setUsuarios] = useState([])
+  const [profesores, setProfesores] = useState([])
   const { data: escuelasData } = useFetch('/escuelas')
   const [form, setForm] = useState({ usuario_id: '', escuela_id: '' })
   const [msg, setMsg] = useState(null)
@@ -155,20 +155,31 @@ const GestionAdmins = () => {
 
   const fetchAdmins = () => {
     apiFetch(`${API()}/zona-educativa/admins`).then(r => r.json()).then(d => setAdmins(d.admins || []))
+    apiFetch(`${API()}/zona-educativa/profesores`).then(r => r.json()).then(d => setProfesores(d.profesores || []))
   }
 
   useEffect(() => {
-    apiFetch(`${API()}/zona-educativa/admins`).then(r => r.json()).then(d => setAdmins(d.admins || []))
-    apiFetch(`${API()}/usuarios`).then(r => r.json()).then(d => setUsuarios(d.usuarios || []))
+    fetchAdmins()
   }, [])
+
+  const escuelaTieneDirector = Boolean(
+    form.escuela_id && admins.some(a => String(a.escuela_id) === String(form.escuela_id))
+  )
+
+  // Solo profesores activos de la escuela seleccionada que no sean ya directores
+  const profesoresCandidatos = profesores.filter(
+    p =>
+      (!form.escuela_id || String(p.escuela_id) === String(form.escuela_id)) &&
+      p.usuario?.rol === 'profesor'
+  )
 
   const handleAsignar = async (e) => {
     e.preventDefault()
     const res = await apiFetch(`${API()}/zona-educativa/admins`, { method: 'POST', body: JSON.stringify({ usuario_id: parseInt(form.usuario_id), escuela_id: parseInt(form.escuela_id) }) })
     const data = await res.json()
     if (res.ok) {
-      setMsg({ type: 'success', text: 'Administrador asignado correctamente' })
-      setAdmins(prev => [...prev, data.admin])
+      setMsg({ type: 'success', text: 'Director de escuela asignado correctamente (único por institución)' })
+      fetchAdmins()
       setForm({ usuario_id: '', escuela_id: '' })
     } else setMsg({ type: 'danger', text: data.error || 'Error' })
   }
@@ -229,32 +240,61 @@ const GestionAdmins = () => {
   }
 
   const handleRemover = async (id) => {
-    if (!window.confirm('¿Remover este administrador?')) return
+    if (!window.confirm('¿Remover a este Director? Si era profesor de la institución, volverá al rol de profesor.')) return
     const res = await apiFetch(`${API()}/zona-educativa/admins/${id}`, { method: 'DELETE' })
-    if (res.ok) setAdmins(prev => prev.filter(a => a.id !== id))
+    const data = await res.json().catch(() => ({}))
+    if (res.ok) {
+      setMsg({ type: 'info', text: data.message || 'Director removido' })
+      fetchAdmins()
+    }
   }
 
   return (
     <div>
       {msg && <CAlert color={msg.type} dismissible onClose={() => setMsg(null)}>{msg.text}</CAlert>}
       <CCard className="mb-4">
-        <CCardHeader><strong>Asignar Nuevo Administrador de Escuela</strong></CCardHeader>
+        <CCardHeader><strong>Designar Director Único de Escuela (desde Profesor)</strong></CCardHeader>
         <CCardBody>
+          <CAlert color="info" className="py-2 mb-3">
+            Solo puede haber <strong>1 Director (admin_escuela)</strong> por institución y debe ser un profesor activo de esa escuela.
+          </CAlert>
+          {escuelaTieneDirector && (
+            <CAlert color="warning" className="py-2 mb-3">
+              Esta escuela ya tiene un Director asignado. Remuévelo en la tabla inferior antes de asignar otro.
+            </CAlert>
+          )}
           <CForm onSubmit={handleAsignar}>
-            <CRow>
+            <CRow className="g-2">
               <CCol md={5}>
-                <CFormSelect value={form.usuario_id} onChange={e => setForm(p => ({ ...p, usuario_id: e.target.value }))} required>
-                  <option value="">Seleccionar usuario...</option>
-                  {usuarios.map(u => <option key={u.id} value={u.id}>{u.persona?.nombre} {u.persona?.apellido} (@{u.username})</option>)}
-                </CFormSelect>
-              </CCol>
-              <CCol md={5}>
-                <CFormSelect value={form.escuela_id} onChange={e => setForm(p => ({ ...p, escuela_id: e.target.value }))} required>
-                  <option value="">Seleccionar escuela...</option>
+                <CFormSelect
+                  value={form.escuela_id}
+                  onChange={e => setForm({ escuela_id: e.target.value, usuario_id: '' })}
+                  required
+                >
+                  <option value="">1. Seleccionar escuela...</option>
                   {escuelasData?.escuelas?.map(e => <option key={e.id} value={e.id}>{e.nombre}</option>)}
                 </CFormSelect>
               </CCol>
-              <CCol md={2}><CButton type="submit" color="success" className="w-100">Asignar</CButton></CCol>
+              <CCol md={5}>
+                <CFormSelect
+                  value={form.usuario_id}
+                  onChange={e => setForm(p => ({ ...p, usuario_id: e.target.value }))}
+                  disabled={!form.escuela_id || escuelaTieneDirector}
+                  required
+                >
+                  <option value="">2. Seleccionar profesor de esa escuela...</option>
+                  {profesoresCandidatos.map(p => (
+                    <option key={p.usuario_id} value={p.usuario_id}>
+                      {p.usuario?.persona?.nombre} {p.usuario?.persona?.apellido} (@{p.usuario?.username})
+                    </option>
+                  ))}
+                </CFormSelect>
+              </CCol>
+              <CCol md={2}>
+                <CButton type="submit" color="success" className="w-100" disabled={escuelaTieneDirector}>
+                  Designar
+                </CButton>
+              </CCol>
             </CRow>
           </CForm>
         </CCardBody>
@@ -392,21 +432,159 @@ const GestionAdmins = () => {
 }
 
 // ════════════════════════════════════════════════════════════
-// TAB 3: GESTIÓN DE PROFESORES
+// TAB 3: SOLICITUDES DE PROFESORES (INVITADOS) Y PROFESORES
 // ════════════════════════════════════════════════════════════
+const SolicitudesProfesores = () => {
+  const [invitados, setInvitados] = useState([])
+  const { data: escuelasData } = useFetch('/escuelas')
+  const [loading, setLoading] = useState(true)
+  const [msg, setMsg] = useState(null)
+  const [modalOpen, setModalOpen] = useState(false)
+  const [selectedUser, setSelectedUser] = useState(null)
+  const [assignForm, setAssignForm] = useState({ escuela_id: '', especialidad: '' })
+
+  const fetchInvitados = async () => {
+    setLoading(true)
+    try {
+      const res = await apiFetch(`${API()}/zona-educativa/invitados`)
+      const data = await res.json()
+      setInvitados(data.usuarios || [])
+    } catch (err) {
+      setMsg({ type: 'danger', text: 'Error al cargar solicitudes pendientes' })
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    fetchInvitados()
+  }, [])
+
+  const openApproveModal = (u) => {
+    setSelectedUser(u)
+    setAssignForm({
+      escuela_id: u.escuela_solicitada_id ? String(u.escuela_solicitada_id) : '',
+      especialidad: '',
+    })
+    setModalOpen(true)
+  }
+
+  const handleAprobar = async (e) => {
+    e.preventDefault()
+    const res = await apiFetch(`${API()}/zona-educativa/asignar-profesor`, {
+      method: 'POST',
+      body: JSON.stringify({
+        usuario_id: selectedUser.id,
+        escuela_id: parseInt(assignForm.escuela_id, 10),
+        especialidad: assignForm.especialidad || '',
+      }),
+    })
+    const data = await res.json()
+    if (res.ok) {
+      setMsg({ type: 'success', text: `Profesor @${selectedUser.username} aprobado y asignado a la escuela.` })
+      setModalOpen(false)
+      fetchInvitados()
+    } else {
+      setMsg({ type: 'danger', text: data.error || 'Error al aprobar profesor' })
+    }
+  }
+
+  if (loading) return <div className="text-center p-4"><CSpinner /></div>
+
+  return (
+    <div>
+      {msg && <CAlert color={msg.type} dismissible onClose={() => setMsg(null)}>{msg.text}</CAlert>}
+      <CAlert color="info" className="mb-3">
+        Aquí aparecen únicamente los usuarios registrados que solicitaron cuenta de <strong>Profesor</strong>. Al aprobarlos, quedarán activos en la escuela que les asignes.
+      </CAlert>
+
+      <CTable responsive hover>
+        <CTableHead style={{ background: '#f8f9fa' }}>
+          <CTableRow>
+            <CTableHeaderCell>Nombre</CTableHeaderCell>
+            <CTableHeaderCell>Username</CTableHeaderCell>
+            <CTableHeaderCell>Email</CTableHeaderCell>
+            <CTableHeaderCell>Escuela Solicitada</CTableHeaderCell>
+            <CTableHeaderCell>Acción</CTableHeaderCell>
+          </CTableRow>
+        </CTableHead>
+        <CTableBody>
+          {invitados.length === 0 ? (
+            <CTableRow>
+              <CTableDataCell colSpan={5} className="text-center text-muted py-4">
+                No hay solicitudes pendientes de profesores
+              </CTableDataCell>
+            </CTableRow>
+          ) : (
+            invitados.map(u => (
+              <CTableRow key={u.id}>
+                <CTableDataCell>{u.persona?.nombre} {u.persona?.apellido}</CTableDataCell>
+                <CTableDataCell><code>@{u.username}</code></CTableDataCell>
+                <CTableDataCell>{u.email_recuperacion || '—'}</CTableDataCell>
+                <CTableDataCell>{u.escuelaSolicitada?.nombre || <span className="text-muted">Sin especificar</span>}</CTableDataCell>
+                <CTableDataCell>
+                  <CButton size="sm" color="success" onClick={() => openApproveModal(u)}>
+                    Aprobar y Asignar Escuela
+                  </CButton>
+                </CTableDataCell>
+              </CTableRow>
+            ))
+          )}
+        </CTableBody>
+      </CTable>
+
+      <CModal visible={modalOpen} onClose={() => setModalOpen(false)}>
+        <CModalHeader><CModalTitle>Aprobar Profesor — @{selectedUser?.username}</CModalTitle></CModalHeader>
+        <CForm onSubmit={handleAprobar}>
+          <CModalBody>
+            <div className="mb-3">
+              <CFormSelect
+                label="Institución a asignar *"
+                value={assignForm.escuela_id}
+                onChange={e => setAssignForm(p => ({ ...p, escuela_id: e.target.value }))}
+                required
+              >
+                <option value="">Seleccionar escuela...</option>
+                {escuelasData?.escuelas?.map(e => (
+                  <option key={e.id} value={e.id}>{e.nombre}</option>
+                ))}
+              </CFormSelect>
+            </div>
+            <CFormInput
+              label="Especialidad (opcional)"
+              placeholder="Ej: Historia de Venezuela"
+              value={assignForm.especialidad}
+              onChange={e => setAssignForm(p => ({ ...p, especialidad: e.target.value }))}
+            />
+          </CModalBody>
+          <CModalFooter>
+            <CButton color="secondary" onClick={() => setModalOpen(false)}>Cancelar</CButton>
+            <CButton type="submit" color="success">Aprobar Profesor</CButton>
+          </CModalFooter>
+        </CForm>
+      </CModal>
+    </div>
+  )
+}
+
 const GestionProfesoresZona = () => {
   const [profesores, setProfesores] = useState([])
   const { data: escuelasData } = useFetch('/escuelas')
   const [msg, setMsg] = useState(null)
   const [escuelaFiltro, setEscuelaFiltro] = useState('')
-  const [usuarios, setUsuarios] = useState([])
+  const [invitadosProf, setInvitadosProf] = useState([])
   const [formAsignar, setFormAsignar] = useState({ usuario_id: '', escuela_id: '' })
 
-  useEffect(() => {
-    apiFetch(`${API()}/usuarios`).then(r => r.json()).then(d => setUsuarios(d.usuarios || []))
-  }, [])
+  const fetchProfesores = () => {
+    const q = escuelaFiltro ? `?escuela_id=${escuelaFiltro}` : ''
+    apiFetch(`${API()}/zona-educativa/profesores${q}`).then(r => r.json()).then(d => setProfesores(d.profesores || []))
+    apiFetch(`${API()}/zona-educativa/invitados`).then(r => r.json()).then(d => setInvitadosProf(d.usuarios || []))
+  }
 
-  // Estados para Registro de Profesor
+  useEffect(() => {
+    fetchProfesores()
+  }, [escuelaFiltro])
+
   const [showModal, setShowModal] = useState(false)
   const [formData, setFormData] = useState({
     nombre: '', apellido: '', email_recuperacion: '', ci: '', telefono: '', especialidad: '', escuela_id: ''
@@ -414,17 +592,6 @@ const GestionProfesoresZona = () => {
   const [formErrors, setFormErrors] = useState({})
   const [createdCredentials, setCreatedCredentials] = useState(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
-
-  const fetchProfesores = () => {
-    apiFetch(`${API()}/admin-escuela/profesores`).then(r => r.json()).then(d => setProfesores(d.profesores || []))
-    // Nota: Como la ruta admin-escuela requiere isAdminEscuela, para Zona Educativa podemos usar /usuarios y filtrar o crear un endpoint si es necesario.
-    // Pero si queremos aprovechar, podemos llamar al endpoint de admins si lo configuramos, o simplemente mostrar los profesores si hay una ruta global.
-    // Vamos a crear una llamada fetch básica o si la ruta de admins_escuela no funciona para zona educativa, asumimos que no mostrará la lista global fácilmente sin un endpoint nuevo.
-    // Para no complicar, asumo que usaremos una llamada a /admin-escuela/profesores si le damos acceso a Zona Educativa o haremos un fallback.
-    // Aquí implementaré la lógica de registro principalmente, y la lista la dejaré pendiente de la ruta adecuada si no existe.
-    // Actualización: Usaremos una llamada a /admin-escuela/profesores modificada en el backend si es necesario, o simplemente no listaremos todos los profes por ahora si no hay endpoint.
-    // En este caso, sólo implementaré el botón de registro por ahora o usaré una llamada a `/usuarios` filtrando por profesores.
-  }
 
   // Dejamos la tabla vacía o con un mensaje si no hay endpoint global de profesores.
   // Para registrar:
@@ -508,8 +675,8 @@ const GestionProfesoresZona = () => {
             <CRow>
               <CCol md={5}>
                 <CFormSelect value={formAsignar.usuario_id} onChange={e => setFormAsignar(p => ({ ...p, usuario_id: e.target.value }))} required>
-                  <option value="">Seleccionar usuario...</option>
-                  {usuarios.map(u => <option key={u.id} value={u.id}>{u.persona?.nombre} {u.persona?.apellido} (@{u.username})</option>)}
+                  <option value="">Seleccionar invitado profesor...</option>
+                  {invitadosProf.map(u => <option key={u.id} value={u.id}>{u.persona?.nombre} {u.persona?.apellido} (@{u.username})</option>)}
                 </CFormSelect>
               </CCol>
               <CCol md={5}>
@@ -525,11 +692,44 @@ const GestionProfesoresZona = () => {
       </CCard>
 
       <div className="d-flex justify-content-between align-items-center mb-3">
-        <h5 className="mb-0">Profesores Registrados</h5>
+        <div className="d-flex align-items-center gap-3">
+          <h5 className="mb-0">Profesores Registrados ({profesores.length})</h5>
+          <CFormSelect style={{ maxWidth: 240 }} value={escuelaFiltro} onChange={e => setEscuelaFiltro(e.target.value)}>
+            <option value="">Todas las escuelas</option>
+            {escuelasData?.escuelas?.map(e => <option key={e.id} value={e.id}>{e.nombre}</option>)}
+          </CFormSelect>
+        </div>
         <CButton color="primary" onClick={() => setShowModal(true)}>+ Registrar Nuevo Profesor</CButton>
       </div>
 
-      <CAlert color="info">Para ver o modificar profesores asignados a una escuela específica, por favor utilice el portal de Administrador de Escuela o filtre en las estadísticas globales.</CAlert>
+      <CTable responsive hover className="mb-4">
+        <CTableHead style={{ background: '#f8f9fa' }}>
+          <CTableRow>
+            <CTableHeaderCell>Nombre</CTableHeaderCell>
+            <CTableHeaderCell>Username</CTableHeaderCell>
+            <CTableHeaderCell>Escuela</CTableHeaderCell>
+            <CTableHeaderCell>Especialidad</CTableHeaderCell>
+            <CTableHeaderCell>Rol Actual</CTableHeaderCell>
+          </CTableRow>
+        </CTableHead>
+        <CTableBody>
+          {profesores.length === 0 ? (
+            <CTableRow><CTableDataCell colSpan={5} className="text-center text-muted">Sin profesores registrados</CTableDataCell></CTableRow>
+          ) : profesores.map(p => (
+            <CTableRow key={p.id}>
+              <CTableDataCell>{p.usuario?.persona?.nombre} {p.usuario?.persona?.apellido}</CTableDataCell>
+              <CTableDataCell><code>@{p.usuario?.username}</code></CTableDataCell>
+              <CTableDataCell>{p.escuela?.nombre || '—'}</CTableDataCell>
+              <CTableDataCell>{p.especialidad || '—'}</CTableDataCell>
+              <CTableDataCell>
+                <CBadge color={p.usuario?.rol === 'admin_escuela' ? 'warning' : 'primary'}>
+                  {p.usuario?.rol === 'admin_escuela' ? 'Director (admin_escuela)' : 'Profesor'}
+                </CBadge>
+              </CTableDataCell>
+            </CTableRow>
+          ))}
+        </CTableBody>
+      </CTable>
 
       <CModal visible={showModal} onClose={handleCloseModal} size="lg" alignment="center">
         <CModalHeader closeButton style={{ background: '#003893', color: '#FFD100', borderBottom: 'none' }}>
@@ -775,7 +975,8 @@ const ZonaEducativaDashboard = () => {
 
   const tabs = [
     { label: '📚 Currículo', component: <GestionContenido /> },
-    { label: '🏫 Administradores', component: <GestionAdmins /> },
+    { label: '📩 Solicitudes Profesores', component: <SolicitudesProfesores /> },
+    { label: '🏫 Directores', component: <GestionAdmins /> },
     { label: '👨‍🏫 Profesores', component: <GestionProfesoresZona /> },
     { label: '🔍 Auditoría General', component: <AuditoriaGeneral /> },
     { label: '📊 Desempeño Escuelas', component: <DesempenoGlobal /> },
