@@ -6,21 +6,16 @@ import { getBaseURL, isLocalMode, apiFetch } from './api.config'
 /**
  * Obtiene estudiantes por grado.
  * - Modo local: GET /users?role=student&grade_id=X
- * - Modo render: GET /api/auth/usuarios?rol=estudiante (y filtra por grado en frontend)
+ * - Modo backend: GET /api/profesor/estudiantes?grado_id=X
+ *
+ * Respuesta del backend:
+ *   { estudiantes: [{ id, id_estudiante, username, email, name, role, grade_id, grade_name, estado }] }
  */
 export const getStudentsByGrade = async (gradeId) => {
-    const base = getBaseURL()
+  const base = getBaseURL()
 
-    if (isLocalMode()) {
-        const response = await fetch(`${base}/users?role=student&grade_id=${gradeId}`)
-        if (!response.ok) throw new Error('Error al cargar estudiantes')
-        return await response.json()
-    }
-
-    // Modo Render
-    // Backend endpoint: GET /api/auth/usuarios?rol=estudiante
-    // Backend returns: { usuarios: [{ id_usuario, email, rol, persona: { nombre, apellido, estudiante: {...} } }] }
-    const response = await apiFetch(`${base}/auth/usuarios?rol=estudiante`)
+  if (isLocalMode()) {
+    const response = await fetch(`${base}/users?role=student&grade_id=${gradeId}`)
     if (!response.ok) throw new Error('Error al cargar estudiantes')
     const data = await response.json()
     
@@ -35,21 +30,13 @@ export const getStudentsByGrade = async (gradeId) => {
 /**
  * Obtiene un usuario por ID.
  * - Modo local: GET /users/:id
- * - Modo render: GET /api/auth/usuarios y busca por id
+ * - Modo backend: GET /api/profesor/estudiantes y busca por id
  */
 export const getUserById = async (userId) => {
-    const base = getBaseURL()
+  const base = getBaseURL()
 
-    if (isLocalMode()) {
-        const response = await fetch(`${base}/users/${userId}`)
-        if (!response.ok) throw new Error('Error al cargar usuario')
-        return await response.json()
-    }
-
-    // Modo Render - obtener perfil propio o buscar en lista
-    // Backend endpoint: GET /api/auth/usuarios
-    // Backend returns: { usuarios: [...] }
-    const response = await apiFetch(`${base}/auth/usuarios`)
+  if (isLocalMode()) {
+    const response = await fetch(`${base}/users/${userId}`)
     if (!response.ok) throw new Error('Error al cargar usuario')
     const data = await response.json()
     
@@ -62,18 +49,13 @@ export const getUserById = async (userId) => {
 /**
  * Obtiene todos los profesores.
  * - Modo local: GET /users?role=teacher
- * - Modo render: GET /api/auth/usuarios?rol=profesor
+ * - Modo backend: GET /api/admin-escuela/profesores
  */
 export const getTeachers = async () => {
-    const base = getBaseURL()
+  const base = getBaseURL()
 
-    if (isLocalMode()) {
-        const response = await fetch(`${base}/users?role=teacher`)
-        if (!response.ok) throw new Error('Error al cargar profesores')
-        return await response.json()
-    }
-
-    const response = await apiFetch(`${base}/auth/usuarios?rol=profesor`)
+  if (isLocalMode()) {
+    const response = await fetch(`${base}/users?role=teacher`)
     if (!response.ok) throw new Error('Error al cargar profesores')
     const data = await response.json()
 
