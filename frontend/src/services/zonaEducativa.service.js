@@ -383,3 +383,28 @@ export const getDesempenoEscuelas = async () => {
     if (!response.ok) throw new Error('Error al cargar desempeño por escuelas')
     return await response.json()
 }
+
+// ═══════════════════════════════════════════════
+// INVITADOS Y PROFESORES
+// ═══════════════════════════════════════════════
+
+export const getInvitadosProfesores = async () => {
+    const base = getBaseURL()
+    if (isLocalMode()) return []
+
+    const response = await apiFetch(`${base}/zona-educativa/invitados`)
+    if (!response.ok) throw new Error('Error al cargar solicitudes de profesores')
+    const data = await response.json()
+    return data.usuarios || []
+}
+
+export const getProfesores = async (escuelaId = null) => {
+    const base = getBaseURL()
+    if (isLocalMode()) return []
+
+    const params = escuelaId ? `?escuela_id=${escuelaId}` : ''
+    const response = await apiFetch(`${base}/zona-educativa/profesores${params}`)
+    if (!response.ok) throw new Error('Error al cargar profesores')
+    const data = await response.json()
+    return data.profesores || []
+}

@@ -17,37 +17,14 @@ export const getStudentsByGrade = async (gradeId) => {
   if (isLocalMode()) {
     const response = await fetch(`${base}/users?role=student&grade_id=${gradeId}`)
     if (!response.ok) throw new Error('Error al cargar estudiantes')
-    return await response.json()
-  }
-
-  // Modo Backend — ruta específica para profesores/admins
-  const params = gradeId ? `?grado_id=${gradeId}` : ''
-  const response = await apiFetch(`${base}/profesor/estudiantes${params}`)
-  if (!response.ok) throw new Error('Error al cargar estudiantes')
-  const data = await response.json()
-
-  return data.estudiantes || []
-}
-
-/**
- * Obtiene todos los estudiantes de la escuela (sin filtro de grado).
- * - Modo local: GET /users?role=student
- * - Modo backend: GET /api/profesor/estudiantes
- */
-export const getAllStudents = async () => {
-  const base = getBaseURL()
-
-  if (isLocalMode()) {
-    const response = await fetch(`${base}/users?role=student`)
-    if (!response.ok) throw new Error('Error al cargar estudiantes')
-    return await response.json()
-  }
-
-  const response = await apiFetch(`${base}/profesor/estudiantes`)
-  if (!response.ok) throw new Error('Error al cargar estudiantes')
-  const data = await response.json()
-
-  return data.estudiantes || []
+    const data = await response.json()
+    
+    // Adaptar formato y filtrar por grado (solo si el profesor tiene gradeId definido)
+    const students = (data.usuarios || [])
+        .map(adaptRenderUserToStudent)
+        .filter(s => s && (!gradeId || !s.grade_id || s.grade_id == gradeId))
+    
+    return students
 }
 
 /**
@@ -61,18 +38,12 @@ export const getUserById = async (userId) => {
   if (isLocalMode()) {
     const response = await fetch(`${base}/users/${userId}`)
     if (!response.ok) throw new Error('Error al cargar usuario')
-    return await response.json()
-  }
-
-  // Buscar entre todos los estudiantes de la escuela
-  const response = await apiFetch(`${base}/profesor/estudiantes`)
-  if (!response.ok) throw new Error('Error al cargar usuario')
-  const data = await response.json()
-
-  const user = (data.estudiantes || []).find(u => u.id == userId)
-  if (!user) throw new Error('Usuario no encontrado')
-
-  return user
+    const data = await response.json()
+    
+    const user = (data.usuarios || []).find(u => (u.id ?? u.id_usuario) == userId)
+    if (!user) throw new Error('Usuario no encontrado')
+    
+    return adaptRenderUserToStudent(user)
 }
 
 /**
@@ -86,24 +57,59 @@ export const getTeachers = async () => {
   if (isLocalMode()) {
     const response = await fetch(`${base}/users?role=teacher`)
     if (!response.ok) throw new Error('Error al cargar profesores')
-    return await response.json()
-  }
+    const data = await response.json()
 
-  const response = await apiFetch(`${base}/admin-escuela/profesores`)
-  if (!response.ok) throw new Error('Error al cargar profesores')
-  const data = await response.json()
+    return (data.usuarios || []).map(adaptRenderUserToStudent)
+}
 
-  // Adaptar formato del backend al frontend
-  return (data.profesores || []).map(prof => ({
-    id: prof.usuario?.id,
-    id_profesor: prof.id,
-    username: prof.usuario?.username,
-    email: prof.usuario?.email_recuperacion || null,
-    name: prof.usuario?.persona
-      ? `${prof.usuario.persona.nombre} ${prof.usuario.persona.apellido}`
-      : prof.usuario?.username,
-    role: 'teacher',
-    especialidad: prof.especialidad,
-    escuela_id: prof.escuela_id,
-  }))
+/**
+ * Adapta un usuario del backend Render al formato json-server (estudiante/profesor)
+ * Backend returns per user: { id_usuario, email, rol, persona: { nombre, apellido, estudiante: {...}, profesor: {...} } }
+ */
+const adaptRenderUserToStudent = (renderUser) => {
+    if (!renderUser) return null
+
+    const persona = renderUser.persona
+    const estudiante = renderUser.estudiante || persona?.estudiante
+    const profesor = renderUser.profesor || persona?.profesor
+
+    const roleMap = {
+        estudiante: 'student',
+        profesor: 'teacher',
+        representante: 'representative',
+        admin: 'admin',
+        admin_escuela: 'admin_escuela',
+        zona_educativa: 'zona_educativa',
+    }
+
+    const userId = renderUser.id ?? renderUser.id_usuario
+    const loginIdentifier = renderUser.username || renderUser.email_recuperacion || renderUser.email
+
+    const user = {
+        id: userId,
+        username: loginIdentifier,
+        email: renderUser.email_recuperacion || renderUser.email || renderUser.username,
+        role: roleMap[renderUser.rol] || renderUser.rol,
+        name: persona ? `${persona.nombre} ${persona.apellido}` : loginIdentifier,
+    }
+
+    if (estudiante) {
+        user.grade_id = estudiante.matriculas?.[0]?.grado_id || estudiante.id_grado || null
+        user.grade_name = estudiante.matriculas?.[0]?.grado?.nombre || null
+        user.learning_style =
+            estudiante.configuracionIA?.estiloAprendizaje?.nombre ||
+            estudiante.estiloAprendizaje?.nombre ||
+            'Sin asignar'
+        user.estilo_aprendizaje_id = estudiante.configuracionIA?.estilo_aprendizaje_id || null
+        user.configuracionIA = estudiante.configuracionIA || null
+        user.id_estudiante = estudiante.id ?? estudiante.id_estudiante
+    }
+
+    if (profesor) {
+        user.id_profesor = profesor.id ?? profesor.id_profesor
+        user.grade_id = profesor.grados?.[0]?.id || profesor.id_grado || null
+        user.grade_name = profesor.grados?.[0]?.nombre || null
+    }
+
+    return user
 }

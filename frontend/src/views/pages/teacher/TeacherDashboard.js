@@ -24,6 +24,8 @@ import {
   CFormInput,
   CFormSelect,
   CFormLabel,
+  CFormTextarea,
+  CFormCheck,
   CInputGroup,
   CInputGroupText,
   CAlert,
@@ -41,6 +43,7 @@ import {
 import { useAuth } from '../../../context/AuthContext'
 import StudentProgressModal from '../../../components/StudentProgressModal'
 import * as usersService from '../../../services/users.service'
+import * as chatbotService from '../../../services/chatbot.service'
 
 const TeacherDashboard = () => {
   const { currentUser } = useAuth()
@@ -50,6 +53,21 @@ const TeacherDashboard = () => {
   const [error, setError] = useState('')
   const [selectedStudent, setSelectedStudent] = useState(null)
   const [modalVisible, setModalVisible] = useState(false)
+
+  // ── Estado para el modal de Estilo de Aprendizaje / Config IA ──
+  const [estilosAprendizaje, setEstilosAprendizaje] = useState([])
+  const [grados, setGrados] = useState([])
+  const [styleModalVisible, setStyleModalVisible] = useState(false)
+  const [styleTargetStudent, setStyleTargetStudent] = useState(null)
+  const [styleForm, setStyleForm] = useState({
+    estilo_aprendizaje_id: '',
+    nivel_dificultad: 'medio',
+    metodo_pedagogico: 'socratico',
+    permitir_respuestas_directas: false,
+    observaciones: '',
+  })
+  const [styleSaving, setStyleSaving] = useState(false)
+  const [styleFeedback, setStyleFeedback] = useState({ type: '', text: '' })
 
   // ── Estado para el modal de Agregar Estudiante ──
   const [addModalVisible, setAddModalVisible] = useState(false)
@@ -80,15 +98,48 @@ const TeacherDashboard = () => {
     estCedula: '',
     estGrado: '',
     estParentesco: '',
-    repExistenteId: '', // ID del representante ya existente (paso 2)
+    estEstilo: '',
   }
   const [formData, setFormData] = useState(initialFormData)
 
   useEffect(() => {
     if (currentUser && currentUser.role === 'teacher') {
       fetchStudents()
+      fetchEstilos()
+      fetchGrados()
     }
   }, [currentUser])
+
+  const fetchGrados = async () => {
+    try {
+      const { apiFetch, getBaseURL } = await import('../../../services/api.config')
+      const res = await apiFetch(`${getBaseURL()}/grados`)
+      if (res.ok) {
+        const data = await res.json()
+        setGrados(data.grados || [])
+      }
+    } catch (err) {
+      console.warn('No se pudieron cargar los grados:', err)
+    }
+  }
+
+  const fetchEstilos = async () => {
+    try {
+      const lista = await chatbotService.getEstilosAprendizaje()
+      if (lista.length > 0) {
+        setEstilosAprendizaje(lista)
+        return
+      }
+    } catch (err) {
+      console.warn('No se pudieron cargar estilos de aprendizaje:', err)
+    }
+    setEstilosAprendizaje([
+      { id: 1, nombre: 'Visual' },
+      { id: 2, nombre: 'Auditivo' },
+      { id: 3, nombre: 'Kinestésico' },
+      { id: 4, nombre: 'Lectoescritor' },
+    ])
+  }
 
   const fetchStudents = async () => {
     try {
@@ -127,6 +178,56 @@ const TeacherDashboard = () => {
   const openProgressModal = (student) => {
     setSelectedStudent(student)
     setModalVisible(true)
+  }
+
+  const openStyleModal = (student) => {
+    setStyleTargetStudent(student)
+    setStyleFeedback({ type: '', text: '' })
+    const matchedStyle = estilosAprendizaje.find(
+      (e) =>
+        e.id === student.estilo_aprendizaje_id ||
+        e.nombre?.toLowerCase() === student.learning_style?.toLowerCase(),
+    )
+    setStyleForm({
+      estilo_aprendizaje_id: matchedStyle ? String(matchedStyle.id) : '',
+      nivel_dificultad: student.configuracionIA?.nivel_dificultad || 'medio',
+      metodo_pedagogico: student.configuracionIA?.metodo_pedagogico || 'socratico',
+      permitir_respuestas_directas: Boolean(student.configuracionIA?.permitir_respuestas_directas),
+      observaciones: student.configuracionIA?.observaciones || '',
+    })
+    setStyleModalVisible(true)
+  }
+
+  const handleSaveStyle = async (e) => {
+    e.preventDefault()
+    if (!styleTargetStudent?.id_estudiante) {
+      setStyleFeedback({ type: 'danger', text: 'El estudiante no tiene id_estudiante válido.' })
+      return
+    }
+    if (!styleForm.estilo_aprendizaje_id) {
+      setStyleFeedback({ type: 'danger', text: 'Debes seleccionar un estilo de aprendizaje.' })
+      return
+    }
+
+    setStyleSaving(true)
+    setStyleFeedback({ type: '', text: '' })
+    try {
+      await chatbotService.setConfigIA({
+        estudiante_id: styleTargetStudent.id_estudiante,
+        estilo_aprendizaje_id: Number(styleForm.estilo_aprendizaje_id),
+        nivel_dificultad: styleForm.nivel_dificultad,
+        metodo_pedagogico: styleForm.metodo_pedagogico,
+        permitir_respuestas_directas: styleForm.permitir_respuestas_directas,
+        observaciones: styleForm.observaciones,
+      })
+      setStyleFeedback({ type: 'success', text: 'Estilo de aprendizaje guardado correctamente.' })
+      await fetchStudents()
+      setTimeout(() => setStyleModalVisible(false), 700)
+    } catch (err) {
+      setStyleFeedback({ type: 'danger', text: err.message || 'Error al guardar estilo de aprendizaje' })
+    } finally {
+      setStyleSaving(false)
+    }
   }
 
   // ── Helpers de validación ──
@@ -266,7 +367,7 @@ const TeacherDashboard = () => {
     const username = generarUsername(formData.estNombre, formData.estApellido)
     const password = generarPassword()
 
-    // Construir payload para el backend: POST /api/admin-escuela/registrar-estudiante
+    // Construir payload para el backend: POST /api/auth/crear-estudiante
     const payload = {
       username,
       contrasena: password,
@@ -277,14 +378,15 @@ const TeacherDashboard = () => {
       representante_nombre: `${capitalizar(formData.repNombre.trim())} ${capitalizar(formData.repApellido.trim())}`,
       representante_email: formData.repEmail.trim().toLowerCase(),
       representante_telefono: `${formData.repTelPrefijo.trim()}-${formData.repTelNumero.trim()}`,
-      relacion_representante: formData.estParentesco || 'tutor',
+      relacion_representante: (formData.estParentesco || 'tutor').toLowerCase(),
       grado_id: parseInt(formData.estGrado),
-      periodo_escolar_id: null, // Se asignará después si es necesario
+      periodo_escolar_id: null,
+      ...(formData.estEstilo ? { estilo_aprendizaje_id: parseInt(formData.estEstilo) } : {}),
     }
 
     try {
       const { apiFetch, getBaseURL } = await import('../../../services/api.config')
-      const response = await apiFetch(`${getBaseURL()}/admin-escuela/registrar-estudiante`, {
+      const response = await apiFetch(`${getBaseURL()}/auth/crear-estudiante`, {
         method: 'POST',
         body: JSON.stringify(payload),
       })
@@ -385,7 +487,7 @@ const TeacherDashboard = () => {
       <CRow className="mb-4">
         <CCol>
           <h2>Bienvenido, {currentUser.name}</h2>
-          <p className="text-muted">Grado: {currentUser.grade_id}°</p>
+          <p className="text-muted">Grado: {currentUser.grade_name || 'Sin grado asignado'}</p>
         </CCol>
       </CRow>
 
@@ -456,9 +558,14 @@ const TeacherDashboard = () => {
                     </CBadge>
                   </CTableDataCell>
                   <CTableDataCell>
-                    <CButton color="primary" size="sm" onClick={() => openProgressModal(student)}>
-                      Ver Progreso
-                    </CButton>
+                    <div className="d-flex gap-2">
+                      <CButton color="primary" size="sm" onClick={() => openProgressModal(student)}>
+                        Ver Progreso
+                      </CButton>
+                      <CButton color="info" size="sm" variant="outline" onClick={() => openStyleModal(student)}>
+                        Estilo IA
+                      </CButton>
+                    </div>
                   </CTableDataCell>
                 </CTableRow>
               ))}
@@ -557,6 +664,11 @@ const TeacherDashboard = () => {
         </CModalHeader>
 
         <CModalBody style={{ padding: '24px 28px' }}>
+          {addErrors.general && (
+            <CAlert color="danger" dismissible onClose={() => setAddErrors((prev) => ({ ...prev, general: '' }))}>
+              {addErrors.general}
+            </CAlert>
+          )}
           {addSuccess && (
             <CAlert color="success" dismissible onClose={() => setAddSuccess('')}>
               <CIcon icon={cilCheckCircle} className="me-2" />
@@ -617,8 +729,256 @@ const TeacherDashboard = () => {
                     {addErrors.repApellido && (
                       <small style={{ color: '#CF142B', fontSize: '0.8rem' }}>{addErrors.repApellido}</small>
                     )}
-                  </CCol>
-                </CRow>
+                  </div>
+                </div>
+              </CCol>
+            </CRow>
+
+            <CRow className="mb-4">
+              <CCol md={12}>
+                <CFormLabel htmlFor="repEmail" className="fw-semibold">
+                  Correo Electrónico <span style={{ color: '#CF142B' }}>*</span>
+                </CFormLabel>
+                <CInputGroup>
+                  <CInputGroupText
+                    style={{
+                      background: '#003893',
+                      color: '#FFD100',
+                      border: 'none',
+                      fontWeight: '700',
+                    }}
+                  >
+                    @
+                  </CInputGroupText>
+                  <CFormInput
+                    id="repEmail"
+                    type="email"
+                    placeholder="Ej: maria.rodriguez@correo.com"
+                    value={formData.repEmail}
+                    onChange={(e) => handleFormChange('repEmail', e.target.value)}
+                    invalid={!!addErrors.repEmail}
+                  />
+                </CInputGroup>
+                {addErrors.repEmail && (
+                  <small style={{ color: '#CF142B', fontSize: '0.8rem' }}>{addErrors.repEmail}</small>
+                )}
+              </CCol>
+            </CRow>
+
+            {/* ──────────────── SECCIÓN ESTUDIANTE ──────────────── */}
+            <div
+              style={{
+                background: 'linear-gradient(135deg, #003893 0%, #002766 100%)',
+                padding: '12px 18px',
+                borderRadius: '10px',
+                marginBottom: '20px',
+              }}
+            >
+              <h5 style={{ margin: 0, color: '#FFD100', fontWeight: '700' }}>
+                🎒 Datos del Estudiante
+              </h5>
+              <small style={{ color: 'rgba(255,255,255,0.7)' }}>
+                Información del niño/a que cursará estudios
+              </small>
+            </div>
+
+            <CRow className="mb-3">
+              <CCol md={6}>
+                <CFormLabel htmlFor="estNombre" className="fw-semibold">
+                  Nombre <span style={{ color: '#CF142B' }}>*</span>
+                </CFormLabel>
+                <CFormInput
+                  id="estNombre"
+                  placeholder="Ej: Juan"
+                  value={formData.estNombre}
+                  onChange={(e) => handleFormChange('estNombre', e.target.value)}
+                  invalid={!!addErrors.estNombre}
+                />
+                {addErrors.estNombre && (
+                  <small style={{ color: '#CF142B', fontSize: '0.8rem' }}>{addErrors.estNombre}</small>
+                )}
+              </CCol>
+              <CCol md={6}>
+                <CFormLabel htmlFor="estApellido" className="fw-semibold">
+                  Apellido <span style={{ color: '#CF142B' }}>*</span>
+                </CFormLabel>
+                <CFormInput
+                  id="estApellido"
+                  placeholder="Ej: Pérez"
+                  value={formData.estApellido}
+                  onChange={(e) => handleFormChange('estApellido', e.target.value)}
+                  invalid={!!addErrors.estApellido}
+                />
+                {addErrors.estApellido && (
+                  <small style={{ color: '#CF142B', fontSize: '0.8rem' }}>{addErrors.estApellido}</small>
+                )}
+              </CCol>
+            </CRow>
+
+            <CRow className="mb-3">
+              <CCol md={4}>
+                <CFormLabel htmlFor="estCedula" className="fw-semibold">
+                  Cédula de Identidad <CBadge color="secondary" className="ms-1">Opcional</CBadge>
+                </CFormLabel>
+                <CInputGroup>
+                  <CInputGroupText
+                    style={{
+                      background: '#003893',
+                      color: '#FFD100',
+                      border: 'none',
+                      fontWeight: '700',
+                    }}
+                  >
+                    V-
+                  </CInputGroupText>
+                  <CFormInput
+                    id="estCedula"
+                    placeholder="Opcional"
+                    maxLength={8}
+                    value={formData.estCedula}
+                    onChange={(e) => {
+                      const val = e.target.value.replace(/\D/g, '')
+                      handleFormChange('estCedula', val)
+                    }}
+                    invalid={!!addErrors.estCedula}
+                  />
+                </CInputGroup>
+                {addErrors.estCedula && (
+                  <small style={{ color: '#CF142B', fontSize: '0.8rem' }}>{addErrors.estCedula}</small>
+                )}
+              </CCol>
+              <CCol md={4}>
+                <CFormLabel htmlFor="estGrado" className="fw-semibold">
+                  Grado a Cursar <span style={{ color: '#CF142B' }}>*</span>
+                </CFormLabel>
+                <CFormSelect
+                  id="estGrado"
+                  value={formData.estGrado}
+                  onChange={(e) => handleFormChange('estGrado', e.target.value)}
+                  invalid={!!addErrors.estGrado}
+                >
+                  <option value="">Seleccionar grado...</option>
+                  {grados.map((g) => (
+                    <option key={g.id} value={g.id}>
+                      {g.nombre}
+                    </option>
+                  ))}
+                </CFormSelect>
+                {addErrors.estGrado && (
+                  <small style={{ color: '#CF142B', fontSize: '0.8rem' }}>{addErrors.estGrado}</small>
+                )}
+              </CCol>
+              <CCol md={4}>
+                <CFormLabel htmlFor="estParentesco" className="fw-semibold">
+                  Parentesco <span style={{ color: '#CF142B' }}>*</span>
+                </CFormLabel>
+                <CFormSelect
+                  id="estParentesco"
+                  value={formData.estParentesco}
+                  onChange={(e) => handleFormChange('estParentesco', e.target.value)}
+                  invalid={!!addErrors.estParentesco}
+                >
+                  <option value="">Seleccionar...</option>
+                  <option value="madre">Madre</option>
+                  <option value="padre">Padre</option>
+                  <option value="tutor">Tutor</option>
+                  <option value="tio">Tío</option>
+                  <option value="abuelo">Abuelo</option>
+                  <option value="otro">Otro</option>
+                </CFormSelect>
+                {addErrors.estParentesco && (
+                  <small style={{ color: '#CF142B', fontSize: '0.8rem' }}>{addErrors.estParentesco}</small>
+                )}
+              </CCol>
+            </CRow>
+
+            <CRow className="mb-3">
+              <CCol md={6}>
+                <CFormLabel htmlFor="estEstilo" className="fw-semibold">
+                  Estilo de Aprendizaje (IA) <CBadge color="secondary" className="ms-1">Opcional</CBadge>
+                </CFormLabel>
+                <CFormSelect
+                  id="estEstilo"
+                  value={formData.estEstilo}
+                  onChange={(e) => handleFormChange('estEstilo', e.target.value)}
+                >
+                  <option value="">Asignar luego...</option>
+                  {estilosAprendizaje.map((estilo) => (
+                    <option key={estilo.id} value={estilo.id}>
+                      {estilo.nombre}
+                    </option>
+                  ))}
+                </CFormSelect>
+              </CCol>
+            </CRow>
+
+            {/* ──────────────── SECCIÓN CREDENCIALES (PREVIEW) ──────────────── */}
+            <div
+              style={{
+                background: 'linear-gradient(135deg, #CF142B 0%, #A0102B 100%)',
+                padding: '12px 18px',
+                borderRadius: '10px',
+                marginBottom: '20px',
+                marginTop: '12px',
+              }}
+            >
+              <h5 style={{ margin: 0, color: '#FFD100', fontWeight: '700' }}>
+                🔐 Credenciales de Acceso
+              </h5>
+              <small style={{ color: 'rgba(255,255,255,0.8)' }}>
+                Se generarán automáticamente al registrar
+              </small>
+            </div>
+
+            <div
+              style={{
+                background: '#f8f9fa',
+                borderRadius: '10px',
+                padding: '16px 20px',
+                border: '2px dashed #003893',
+                marginBottom: '12px',
+              }}
+            >
+              <CRow>
+                <CCol md={6}>
+                  <CFormLabel className="fw-semibold" style={{ color: '#003893' }}>
+                    👤 Usuario (se genera automáticamente)
+                  </CFormLabel>
+                  <CFormInput
+                    readOnly
+                    value={
+                      formData.estNombre.trim() && formData.estApellido.trim()
+                        ? generarUsername(formData.estNombre, formData.estApellido)
+                        : '(complete nombre y apellido del estudiante)'
+                    }
+                    style={{
+                      background: '#e9ecef',
+                      fontWeight: '700',
+                      color: '#002244',
+                      fontSize: '1.05rem',
+                      cursor: 'not-allowed',
+                    }}
+                  />
+                  <small className="text-muted">Formato: nombre.apellido</small>
+                </CCol>
+                <CCol md={6}>
+                  <CFormLabel className="fw-semibold" style={{ color: '#003893' }}>
+                    🔑 Contraseña (se genera al guardar)
+                  </CFormLabel>
+                  <CFormInput
+                    readOnly
+                    value="Se generará automáticamente (6 dígitos)"
+                    style={{
+                      background: '#e9ecef',
+                      fontStyle: 'italic',
+                      color: '#6c757d',
+                      cursor: 'not-allowed',
+                    }}
+                  />
+                  <small className="text-muted">Contraseña temporal de 6 dígitos</small>
+                </CCol>
+              </CRow>
+            </div>
 
                 <CRow className="mb-3">
                   <CCol md={6}>
@@ -1136,6 +1496,98 @@ const TeacherDashboard = () => {
             </CButton>
           )}
         </CModalFooter>
+      </CModal>
+
+      {/* Modal de Estilo de Aprendizaje / Config IA */}
+      <CModal visible={styleModalVisible} onClose={() => setStyleModalVisible(false)} backdrop="static">
+        <CModalHeader>
+          <CModalTitle>Configurar Estilo de Aprendizaje — {styleTargetStudent?.name}</CModalTitle>
+        </CModalHeader>
+        <form onSubmit={handleSaveStyle}>
+          <CModalBody>
+            {styleFeedback.text && (
+              <CAlert color={styleFeedback.type}>{styleFeedback.text}</CAlert>
+            )}
+            <div className="mb-3">
+              <CFormLabel htmlFor="estiloSelect" className="fw-semibold">
+                Estilo de Aprendizaje
+              </CFormLabel>
+              <CFormSelect
+                id="estiloSelect"
+                value={styleForm.estilo_aprendizaje_id}
+                onChange={(e) => setStyleForm((prev) => ({ ...prev, estilo_aprendizaje_id: e.target.value }))}
+                required
+              >
+                <option value="">Seleccionar estilo...</option>
+                {estilosAprendizaje.map((estilo) => (
+                  <option key={estilo.id} value={estilo.id}>
+                    {estilo.nombre}
+                  </option>
+                ))}
+              </CFormSelect>
+            </div>
+            <CRow className="mb-3">
+              <CCol md={6}>
+                <CFormLabel htmlFor="nivelDificultad" className="fw-semibold">
+                  Nivel de Dificultad
+                </CFormLabel>
+                <CFormSelect
+                  id="nivelDificultad"
+                  value={styleForm.nivel_dificultad}
+                  onChange={(e) => setStyleForm((prev) => ({ ...prev, nivel_dificultad: e.target.value }))}
+                >
+                  <option value="facil">Fácil</option>
+                  <option value="medio">Medio</option>
+                  <option value="dificil">Difícil</option>
+                </CFormSelect>
+              </CCol>
+              <CCol md={6}>
+                <CFormLabel htmlFor="metodoPedagogico" className="fw-semibold">
+                  Método Pedagógico
+                </CFormLabel>
+                <CFormSelect
+                  id="metodoPedagogico"
+                  value={styleForm.metodo_pedagogico}
+                  onChange={(e) => setStyleForm((prev) => ({ ...prev, metodo_pedagogico: e.target.value }))}
+                >
+                  <option value="socratico">Socrático</option>
+                  <option value="directo">Directo</option>
+                  <option value="gamificado">Gamificado</option>
+                </CFormSelect>
+              </CCol>
+            </CRow>
+            <div className="mb-3">
+              <CFormCheck
+                id="permitirDirectas"
+                label="Permitir respuestas directas del tutor IA"
+                checked={styleForm.permitir_respuestas_directas}
+                onChange={(e) =>
+                  setStyleForm((prev) => ({ ...prev, permitir_respuestas_directas: e.target.checked }))
+                }
+              />
+            </div>
+            <div>
+              <CFormLabel htmlFor="obsEstilo" className="fw-semibold">
+                Observaciones del Profesor
+              </CFormLabel>
+              <CFormTextarea
+                id="obsEstilo"
+                rows={2}
+                value={styleForm.observaciones}
+                onChange={(e) => setStyleForm((prev) => ({ ...prev, observaciones: e.target.value }))}
+                placeholder="Notas sobre cómo aprende mejor el estudiante..."
+              />
+            </div>
+          </CModalBody>
+          <CModalFooter>
+            <CButton color="secondary" onClick={() => setStyleModalVisible(false)} disabled={styleSaving}>
+              Cancelar
+            </CButton>
+            <CButton color="primary" type="submit" disabled={styleSaving}>
+              {styleSaving ? 'Guardando...' : 'Guardar Estilo'}
+            </CButton>
+          </CModalFooter>
+        </form>
       </CModal>
 
       {/* Modal de Progreso */}

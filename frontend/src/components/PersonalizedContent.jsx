@@ -73,6 +73,7 @@ Asistente: ¡Claro! 🇻🇪 Simón Bolívar es el Libertador de Venezuela. Naci
 
 AHORA, ACTÚA TÚ:
 Estilo de enseñanza: ${currentUser.learning_style}
+${getLearningStyleInstructions()}
 Tema permitido: ${allowedTopics.temas.join(', ')}
 ${facts}
 
@@ -83,13 +84,16 @@ ${facts}
         const fetchTopics = async () => {
             if (!currentUser) return;
 
-            // Si el estudiante no tiene grade_id, usamos el grado 1 por defecto
+            // Si el estudiante no tiene grade_id, usamos el grado 1 por defecto solo para fallback
             const gradeId = currentUser.grade_id || 1;
 
             try {
                 const data = await topicsService.getTopicsByGrade(gradeId);
                 if (data && data.length > 0) {
-                    setAllowedTopics(data[0]);
+                    setAllowedTopics({
+                        ...data[0],
+                        grade_name: currentUser.grade_name || data[0].grade_name,
+                    });
                     return;
                 }
             } catch (error) {
@@ -98,7 +102,7 @@ ${facts}
 
             // Respaldo de emergencia para desbloquear el chat aunque el backend devuelva vacío o error
             setAllowedTopics({
-                grade_name: 'Grado de Prueba',
+                grade_name: currentUser.grade_name || 'Grado asignado',
                 temas: ['Independencia de Venezuela', 'Simón Bolívar', 'Símbolos Patrios'],
                 id_tema_actual: null,
             });
@@ -161,9 +165,9 @@ ${allowedTopics.temas.length > 5 ? `...y ${allowedTopics.temas.length - 5} temas
                 modo: 'tutor'
             };
 
-            // Solo agregamos id_tema si realmente es un número válido (no null)
+            // Solo agregamos tema_id si realmente es un número válido (no null)
             if (allowedTopics && allowedTopics.id_tema_actual) {
-                payload.id_tema = allowedTopics.id_tema_actual;
+                payload.tema_id = allowedTopics.id_tema_actual;
             }
 
             const response = await apiFetch(`${base}/chatbot/chat`, {
@@ -233,7 +237,7 @@ ${allowedTopics.temas.length > 5 ? `...y ${allowedTopics.temas.length - 5} temas
                 <div className="d-flex justify-content-between align-items-center">
                     <h5 className="mb-0">Asistente de Historia de Venezuela 🤖</h5>
                     <div>
-                        <CBadge color="light" className="me-2">{allowedTopics.grade_name}</CBadge>
+                        <CBadge color="dark" className="me-2">{allowedTopics.grade_name}</CBadge>
                         <CBadge color="info">{currentUser.learning_style}</CBadge>
                     </div>
                 </div>

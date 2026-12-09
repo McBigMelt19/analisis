@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   CButton,
@@ -8,6 +8,8 @@ import {
   CContainer,
   CForm,
   CFormInput,
+  CFormSelect,
+  CFormLabel,
   CInputGroup,
   CInputGroupText,
   CRow,
@@ -21,15 +23,28 @@ const Register = () => {
   const navigate = useNavigate()
 
   const [formData, setFormData] = useState({
+    nombre: '',
+    apellido: '',
     username: '',
     email: '',
     password: '',
     confirmPassword: '',
+    rol_solicitado: 'estudiante',
+    escuela_solicitada_id: '',
   })
+  const [escuelas, setEscuelas] = useState([])
   const [fieldErrors, setFieldErrors] = useState({})
   const [formError, setFormError] = useState('')
   const [formSuccess, setFormSuccess] = useState('')
   const [loading, setLoading] = useState(false)
+
+  useEffect(() => {
+    const base = getBaseURL()
+    fetch(`${base}/escuelas`)
+      .then((r) => r.json())
+      .then((d) => setEscuelas(d.escuelas || []))
+      .catch(() => {})
+  }, [])
 
   const handleSalir = () => {
     navigate('/login')
@@ -147,19 +162,23 @@ const Register = () => {
     setLoading(true)
 
     try {
-      const nameParts = formData.username.split(/[._-]/)
-      const nombre = nameParts[0] || formData.username
-      const apellido = nameParts.length > 1 ? nameParts.slice(1).join(' ') : formData.username
-
       const base = getBaseURL()
+
+      const payload = {
+        username: formData.username.trim().toLowerCase(),
+        email: formData.email.trim().toLowerCase(),
+        contrasena: formData.password,
+        rol_solicitado: formData.rol_solicitado,
+        ...(formData.nombre.trim() ? { nombre: formData.nombre.trim() } : {}),
+        ...(formData.apellido.trim() ? { apellido: formData.apellido.trim() } : {}),
+        ...(formData.escuela_solicitada_id
+          ? { escuela_solicitada_id: parseInt(formData.escuela_solicitada_id, 10) }
+          : {}),
+      }
 
       const response = await apiFetch(`${base}/auth/registro-publico`, {
         method: 'POST',
-        body: JSON.stringify({
-          username: formData.username.trim().toLowerCase(),
-          email: formData.email.trim().toLowerCase(),
-          contrasena: formData.password,
-        })
+        body: JSON.stringify(payload)
       })
 
       const data = await response.json().catch(() => ({}))
@@ -176,8 +195,8 @@ const Register = () => {
         return
       }
 
-      setFormSuccess('¡Cuenta creada exitosamente! Redirigiendo al login...')
-      setTimeout(() => navigate('/login'), 2000)
+      setFormSuccess(data.message || '¡Cuenta creada exitosamente! Redirigiendo al login...')
+      setTimeout(() => navigate('/login'), 2500)
     } catch (err) {
       console.error('Error en registro:', err)
       setFormError('Error de red: No se pudo conectar al servidor. Verifica que el backend esté activo.')
@@ -247,6 +266,58 @@ const Register = () => {
                       ✅ {formSuccess}
                     </CAlert>
                   )}
+
+                  {/* Nombre y Apellido (opcionales pero útiles para aprobación) */}
+                  <CRow className="mb-2 g-2">
+                    <CCol md={6}>
+                      <CFormInput
+                        placeholder="Nombre"
+                        value={formData.nombre}
+                        onChange={(e) => handleChange('nombre', e.target.value)}
+                        style={{ fontSize: '0.95rem', padding: '10px 14px' }}
+                      />
+                    </CCol>
+                    <CCol md={6}>
+                      <CFormInput
+                        placeholder="Apellido"
+                        value={formData.apellido}
+                        onChange={(e) => handleChange('apellido', e.target.value)}
+                        style={{ fontSize: '0.95rem', padding: '10px 14px' }}
+                      />
+                    </CCol>
+                  </CRow>
+
+                  {/* Tipo de solicitud y Escuela */}
+                  <CRow className="mb-3 g-2">
+                    <CCol md={6}>
+                      <CFormLabel className="small fw-semibold mb-1" style={{ color: '#002244' }}>
+                        Tipo de cuenta solicitada
+                      </CFormLabel>
+                      <CFormSelect
+                        value={formData.rol_solicitado}
+                        onChange={(e) => handleChange('rol_solicitado', e.target.value)}
+                      >
+                        <option value="estudiante">Estudiante (aprueba Director)</option>
+                        <option value="profesor">Profesor (aprueba Zona Educativa)</option>
+                      </CFormSelect>
+                    </CCol>
+                    <CCol md={6}>
+                      <CFormLabel className="small fw-semibold mb-1" style={{ color: '#002244' }}>
+                        Institución / Escuela
+                      </CFormLabel>
+                      <CFormSelect
+                        value={formData.escuela_solicitada_id}
+                        onChange={(e) => handleChange('escuela_solicitada_id', e.target.value)}
+                      >
+                        <option value="">Seleccionar escuela (opcional)...</option>
+                        {escuelas.map((esc) => (
+                          <option key={esc.id} value={esc.id}>
+                            {esc.nombre}
+                          </option>
+                        ))}
+                      </CFormSelect>
+                    </CCol>
+                  </CRow>
 
                   {/* Usuario */}
                   <CInputGroup className="mb-1">

@@ -215,3 +215,32 @@ export const getAuditoria = async (filters = {}) => {
     if (!response.ok) throw new Error('Error al cargar auditoría')
     return await response.json()
 }
+
+// ═══════════════════════════════════════════════
+// INVITADOS (INSCRIPCIONES PENDIENTES DE ESTUDIANTES)
+// ═══════════════════════════════════════════════
+
+export const getInvitadosEstudiantes = async () => {
+    const base = getBaseURL()
+    if (isLocalMode()) return []
+
+    const response = await apiFetch(`${base}/admin-escuela/invitados`)
+    if (!response.ok) throw new Error('Error al cargar inscripciones pendientes')
+    const data = await response.json()
+    return data.usuarios || []
+}
+
+export const asignarEstudianteInvitado = async (payload) => {
+    const base = getBaseURL()
+    if (isLocalMode()) return null
+
+    const response = await apiFetch(`${base}/admin-escuela/asignar-estudiante-invitado`, {
+        method: 'POST',
+        body: JSON.stringify(payload),
+    })
+    if (!response.ok) {
+        const err = await response.json().catch(() => ({}))
+        throw new Error(err.error || 'Error al inscribir estudiante')
+    }
+    return await response.json()
+}

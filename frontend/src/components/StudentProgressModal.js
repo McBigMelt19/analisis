@@ -148,7 +148,7 @@ const StudentProgressModal = ({ visible, onClose, studentId }) => {
                                             <strong>Email:</strong> {student.email}
                                         </p>
                                         <p className="mb-1">
-                                            <strong>Grado:</strong> {student.grade_id}°
+                                            <strong>Grado:</strong> {student.grade_name || 'Sin matrícula'}
                                         </p>
                                     </CCol>
                                     <CCol md={6} className="text-md-end">
